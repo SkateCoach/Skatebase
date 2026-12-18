@@ -1,0 +1,6 @@
+file,trick,stance,usable,outcome,primary_mistake_id,acceptable_ids
+ollie_01.mp4,ollie,regular,yes,landed_clean,,
+ollie_02.mp4,ollie,goofy,yes,bailed,O1,O6
+kickflip_01.mp4,kickflip,regular,yes,primo,K7,
+kickflip_02.mp4,kickflip,regular,yes,no_flip,K1,K2
+bad_angle_01.mp4,ollie,regular,no,unclear,,

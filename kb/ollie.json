@@ -1,0 +1,31 @@
+{
+  "trick": "ollie",
+  "version": "0.1-draft",
+  "reviewed_by_coach": false,
+  "summary": "One continuous motion: snap the tail, jump, drag the front foot up to level the board, land on it. Height comes mostly from the front-foot drag and pulling the knees up.",
+  "variants": ["stationary", "rolling"],
+  "foot_placement": {
+    "back": "Ball of the foot on the tail, toes near or slightly over the tail edge.",
+    "front": "Just behind the front truck bolts, roughly across the board, toe angled slightly toward the nose."
+  },
+  "phases": [
+    {"id": "setup", "good": "Feet in position, shoulders roughly parallel to the board, knees bent.", "visibility": "high"},
+    {"id": "crouch", "good": "Clear knee bend and lowered hips just before the pop.", "visibility": "high"},
+    {"id": "pop", "good": "Tail strikes the ground sharply; skater on the ball of the back foot.", "visibility": "medium"},
+    {"id": "slide", "good": "Front shoe drags up the deck toward the nose as the board rises.", "visibility": "medium"},
+    {"id": "level", "good": "Board near level at the highest point, both knees pulled up.", "visibility": "high"},
+    {"id": "landing", "good": "Both feet land near the bolts at the same time, knees bend to absorb.", "visibility": "high"},
+    {"id": "ride_away", "good": "Rolling only: board keeps rolling straight and skater stays on.", "visibility": "high"}
+  ],
+  "mistakes": [
+    {"id": "O1", "name": "No slide or late slide (rocket ollie)", "looks_like": "Board goes near vertical, nose high at peak, tail lands first.", "cue": "Drag the front shoe up to the nose right after the pop.", "drill": "Slide simulation: on grass or carpet, back foot on tail, practice only the front-foot drag, 20 to 30 reps.", "low_visibility": false},
+    {"id": "O2", "name": "Back foot stays down after pop", "looks_like": "Board barely leaves the ground, or tail stays low while the front rises.", "cue": "Snap and lift the back foot at once.", "drill": "Ghost pop: snap the tail and lift the back foot with no slide, 20 reps, then add the slide.", "low_visibility": false},
+    {"id": "O3", "name": "Weak pop (stomp instead of snap)", "looks_like": "Little height, slow tail strike, heel flat on the tail.", "cue": "Ball of the foot, snap with the ankle.", "drill": "Ankle snap: stand on the ball of the back foot and snap the tail until it cracks, 20 reps, then add the jump.", "low_visibility": true},
+    {"id": "O4", "name": "Shoulders turn", "looks_like": "Board rotates in the air and lands sideways or at an angle.", "cue": "Shoulders parallel to the board, eyes on one spot ahead.", "drill": "Shoulder check before every try: look down and line the shoulders up with the deck, 10 tries.", "low_visibility": false},
+    {"id": "O5", "name": "Jumping forward", "looks_like": "Skater lands ahead of the board or with one foot on the ground.", "cue": "Jump up, not forward.", "drill": "Stationary ollies over a line on the ground, landing back on the same spot, 10 tries.", "low_visibility": false},
+    {"id": "O6", "name": "Front foot pushes down too early", "looks_like": "Nose dips and the board lands nose first.", "cue": "Let the drag finish before you push down.", "drill": "Slow, low ollies focusing on a level board before landing, 10 tries.", "low_visibility": false},
+    {"id": "O7", "name": "Feet off the bolts on landing", "looks_like": "Feet land on the tail or nose; board snaps or the skater slips off.", "cue": "Land over the bolts with bent knees.", "drill": "Mark the bolts with chalk or tape and aim the feet there, 10 tries.", "low_visibility": false},
+    {"id": "O8", "name": "Stance too narrow or wide", "looks_like": "At setup the front foot sits far up near the nose or near the middle of the board.", "cue": "Front foot just behind the front bolts.", "drill": "Set the feet, check them against the bolts before each try, 10 tries.", "low_visibility": false}
+  ],
+  "not_technique": "Worn grip tape or a warped deck. Mention only as a secondary note if the front foot keeps slipping."
+}

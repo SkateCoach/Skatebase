@@ -1,0 +1,4 @@
+node_modules/
+.env
+eval/clips/
+eval/results-*.csv

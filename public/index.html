@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#121316">
+<title>SkateBase</title>
+<style>
+  :root {
+    --bg: #121316; --card: #1c1e22; --line: #2c2f35; --text: #f2f2f0; --muted: #9a9ea6;
+    --accent: #e4ff3d; --good: #5fd38a; --warn: #ffb547; --bad: #ff6b5e;
+    --r: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { min-height: 100dvh; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  .screen { display: none; padding: 20px 18px 32px; max-width: 520px; margin: 0 auto; }
+  .screen.active { display: block; }
+  h1 { font-size: 28px; line-height: 1.1; margin: 8px 0 4px; letter-spacing: -0.02em; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 22px 0 8px; }
+  p { margin: 6px 0; }
+  .muted { color: var(--muted); }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .seg button { padding: 14px; border-radius: var(--r); border: 1px solid var(--line); background: var(--card); color: var(--text); font-size: 17px; font-weight: 600; }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: #111; border-color: var(--accent); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; margin: 10px 0; }
+  .tips { margin: 0; padding-left: 18px; }
+  .tips li { margin: 4px 0; }
+  .btn { display: block; width: 100%; padding: 17px; border-radius: var(--r); border: 0; font-size: 18px; font-weight: 700; margin-top: 12px; }
+  .btn.primary { background: var(--accent); color: #111; }
+  .btn.secondary { background: transparent; color: var(--text); border: 1px solid var(--line); }
+  .btn:disabled { opacity: 0.5; }
+
+  /* camera */
+  #camera { padding: 0; max-width: none; }
+  .cam-wrap { position: relative; height: 100dvh; background: #000; overflow: hidden; }
+  .cam-wrap video { width: 100%; height: 100%; object-fit: cover; }
+  .cam-top { position: absolute; top: calc(env(safe-area-inset-top) + 12px); left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .chip { background: rgba(0,0,0,0.55); color: #fff; border: 1px solid rgba(255,255,255,0.25); border-radius: 999px; padding: 8px 14px; font-size: 15px; font-weight: 600; }
+  .chip[aria-pressed="true"] { background: var(--accent); color: #111; border-color: var(--accent); }
+  .frame-guide { position: absolute; inset: 18% 8% 22% 8%; border: 2px dashed rgba(255,255,255,0.35); border-radius: 12px; pointer-events: none; }
+  .frame-guide span { position: absolute; bottom: -28px; left: 0; right: 0; text-align: center; font-size: 13px; color: rgba(255,255,255,0.8); }
+  .cam-bottom { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 26px); left: 0; right: 0; display: flex; justify-content: center; }
+  .rec { position: relative; width: 88px; height: 88px; border-radius: 50%; border: 4px solid #fff; background: transparent; padding: 0; }
+  .rec::after { content: ""; position: absolute; inset: 8px; border-radius: 50%; background: var(--bad); transition: all .2s; }
+  .rec.recording::after { inset: 26px; border-radius: 8px; }
+  .rec svg { position: absolute; inset: -4px; transform: rotate(-90deg); }
+  .big-count { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; font-size: 120px; font-weight: 800; color: #fff; text-shadow: 0 4px 20px rgba(0,0,0,.6); }
+  .rec-time { position: absolute; top: calc(env(safe-area-inset-top) + 64px); left: 0; right: 0; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  /* review */
+  #reviewVideo { width: 100%; max-height: 55dvh; border-radius: var(--r); background: #000; }
+
+  /* analyzing */
+  .spinner { width: 56px; height: 56px; border: 5px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.9s linear infinite; margin: 40px auto 18px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* results */
+  .outcome { display: inline-block; padding: 6px 12px; border-radius: 999px; font-weight: 700; font-size: 14px; background: var(--line); }
+  .outcome.good { background: var(--good); color: #0d2416; }
+  .outcome.mid { background: var(--warn); color: #2b1a00; }
+  .outcome.bad { background: var(--bad); color: #2a0804; }
+  .fix { border-color: var(--accent); }
+  .fix .label { color: var(--accent); font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+  .fix .cue { font-size: 21px; font-weight: 700; margin: 6px 0; line-height: 1.25; }
+  .phase { display: grid; grid-template-columns: 14px 1fr auto; gap: 10px; align-items: start; padding: 9px 0; border-top: 1px solid var(--line); }
+  .phase:first-child { border-top: 0; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; margin-top: 5px; }
+  .dot.good { background: var(--good); } .dot.needs_work { background: var(--warn); } .dot.not_visible { background: transparent; border: 2px solid var(--muted); }
+  .phase .t { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .conf { font-weight: 700; }
+  .conf.high { color: var(--good); } .conf.medium { color: var(--warn); } .conf.low { color: var(--bad); }
+  details { margin-top: 18px; color: var(--muted); font-size: 13px; }
+  pre { white-space: pre-wrap; word-break: break-word; }
+  .error { color: var(--bad); }
+</style>
+</head>
+<body>
+
+<!-- 1. Setup -->
+<section id="setup" class="screen active">
+  <h1>Film one try.<br>Get one fix.</h1>
+  <p class="muted">Record up to 10 seconds or upload a clip.</p>
+
+  <h2>Trick</h2>
+  <div class="seg" id="trickSeg">
+    <button data-v="ollie" aria-pressed="true">Ollie</button>
+    <button data-v="kickflip" aria-pressed="false">Kickflip</button>
+  </div>
+
+  <h2>Stance</h2>
+  <div class="seg" id="stanceSeg">
+    <button data-v="regular" aria-pressed="true">Regular</button>
+    <button data-v="goofy" aria-pressed="false">Goofy</button>
+  </div>
+  <p class="muted" style="font-size:14px">Regular is left foot forward. Goofy is right foot forward.</p>
+
+  <h2>For a clip we can read</h2>
+  <div class="card">
+    <ul class="tips">
+      <li>Camera from the side, low, about knee height</li>
+      <li>Your whole body and the whole board in frame, start to landing</li>
+      <li>One try per clip</li>
+      <li>Prop the phone up or have a friend hold it still</li>
+      <li>Kickflip: slow motion helps if you upload</li>
+    </ul>
+  </div>
+
+  <button class="btn primary" id="goRecord">Record</button>
+  <button class="btn secondary" id="goUpload">Upload from library</button>
+  <input type="file" id="fileInput" accept="video/*" hidden>
+  <p class="error" id="setupError"></p>
+</section>
+
+<!-- 2. Camera -->
+<section id="camera" class="screen">
+  <div class="cam-wrap">
+    <video id="preview" autoplay playsinline muted></video>
+    <div class="frame-guide"><span>Whole body and board inside the box</span></div>
+    <div class="cam-top">
+      <button class="chip" id="camClose">Cancel</button>
+      <button class="chip" id="timerChip" aria-pressed="false">5 s timer: off</button>
+    </div>
+    <div class="rec-time" id="recTime"></div>
+    <div class="big-count" id="bigCount"></div>
+    <div class="cam-bottom">
+      <button class="rec" id="recBtn" aria-label="Record">
+        <svg width="96" height="96" viewBox="0 0 96 96"><circle id="ring" cx="48" cy="48" r="44" fill="none" stroke="#e4ff3d" stroke-width="6" stroke-dasharray="276.5" stroke-dashoffset="276.5"/></svg>
+      </button>
+    </div>
+  </div>
+</section>
+
+<!-- 3. Review -->
+<section id="review" class="screen">
+  <h1>Use this clip?</h1>
+  <p class="muted" id="reviewMeta"></p>
+  <video id="reviewVideo" controls playsinline></video>
+  <button class="btn primary" id="analyzeBtn">Analyze</button>
+  <button class="btn secondary" id="retakeBtn">Retake</button>
+</section>
+
+<!-- 4. Analyzing -->
+<section id="analyzing" class="screen">
+  <div class="spinner"></div>
+  <h1 style="text-align:center">Reviewing your try</h1>
+  <p class="muted" style="text-align:center" id="analyzingMsg">Uploading clip</p>
+</section>
+
+<!-- 5. Result -->
+<section id="result" class="screen">
+  <div id="resultBody"></div>
+  <button class="btn primary" id="againBtn">Film the next try</button>
+  <button class="btn secondary" id="changeBtn">Change trick</button>
+  <details><summary>Technical details</summary><pre id="debug"></pre></details>
+</section>
+
+<script>
+(() => {
+  const MAX_REC_S = 10;
+  const MAX_UPLOAD_S = 20;
+  const $ = (id) => document.getElementById(id);
+  const state = { trick: 'ollie', stance: 'regular', blob: null, filename: 'clip.mp4', timer: false, stream: null, recorder: null };
+
+  // remember picks on this device; storage can fail in some browsers, so guard it
+  try {
+    const saved = JSON.parse(localStorage.getItem('skatebase') || '{}');
+    if (saved.trick) state.trick = saved.trick;
+    if (saved.stance) state.stance = saved.stance;
+  } catch {}
+  const save = () => { try { localStorage.setItem('skatebase', JSON.stringify({ trick: state.trick, stance: state.stance })); } catch {} };
+
+  function show(id) {
+    document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
+    window.scrollTo(0, 0);
+  }
+
+  function bindSeg(segId, key) {
+    const seg = $(segId);
+    const sync = () => seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === state[key])));
+    seg.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      state[key] = b.dataset.v; save(); sync();
+    });
+    sync();
+  }
+  bindSeg('trickSeg', 'trick');
+  bindSeg('stanceSeg', 'stance');
+
+  // ---------- recording ----------
+  function pickMime() {
+    const options = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+    if (!window.MediaRecorder) return null;
+    return options.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+  }
+
+  async function openCamera() {
+    $('setupError').textContent = '';
+    if (!navigator.mediaDevices?.getUserMedia || pickMime() === null) {
+      $('setupError').textContent = 'This browser cannot record here. Use Upload from library instead.';
+      return;
+    }
+    try {
+      state.stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } },
+      });
+    } catch (e) {
+      $('setupError').textContent = 'Camera access was blocked. Allow camera access, or use Upload from library.';
+      return;
+    }
+    $('preview').srcObject = state.stream;
+    resetRecUi();
+    show('camera');
+  }
+
+  function closeCamera() {
+    if (state.recorder && state.recorder.state !== 'inactive') { state.cancelled = true; state.recorder.stop(); }
+    if (state.stream) state.stream.getTracks().forEach((t) => t.stop());
+    state.stream = null;
+    clearInterval(state.tick); clearInterval(state.countTick);
+  }
+
+  function resetRecUi() {
+    $('recBtn').classList.remove('recording');
+    $('ring').style.strokeDashoffset = 276.5;
+    $('recTime').textContent = '';
+    $('bigCount').style.display = 'none';
+    $('timerChip').textContent = `5 s timer: ${state.timer ? 'on' : 'off'}`;
+    $('timerChip').setAttribute('aria-pressed', String(state.timer));
+    state.busy = false;
+  }
+
+  function countdown(seconds) {
+    return new Promise((resolve) => {
+      let n = seconds;
+      const el = $('bigCount');
+      el.style.display = 'flex'; el.textContent = n;
+      state.countTick = setInterval(() => {
+        n -= 1;
+        if (n <= 0) { clearInterval(state.countTick); el.style.display = 'none'; resolve(); }
+        else el.textContent = n;
+      }, 1000);
+    });
+  }
+
+  async function startRecording() {
+    if (state.busy) return;
+    state.busy = true; state.cancelled = false;
+    if (state.timer) await countdown(5);
+    if (!state.stream) return;
+
+    const mime = pickMime();
+    const chunks = [];
+    state.recorder = new MediaRecorder(state.stream, mime ? { mimeType: mime, videoBitsPerSecond: 8_000_000 } : undefined);
+    state.recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    state.recorder.onstop = () => {
+      clearInterval(state.tick);
+      if (state.cancelled) return;
+      const type = state.recorder.mimeType || mime || 'video/mp4';
+      state.blob = new Blob(chunks, { type });
+      state.filename = type.includes('webm') ? 'clip.webm' : 'clip.mp4';
+      closeCamera();
+      openReview(`Recorded ${state.elapsed.toFixed(1)} s`);
+    };
+    state.recorder.start(250);
+    $('recBtn').classList.add('recording');
+    const t0 = performance.now();
+    state.tick = setInterval(() => {
+      state.elapsed = (performance.now() - t0) / 1000;
+      const frac = Math.min(1, state.elapsed / MAX_REC_S);
+      $('ring').style.strokeDashoffset = 276.5 * (1 - frac);
+      $('recTime').textContent = `${Math.max(0, MAX_REC_S - state.elapsed).toFixed(1)} s left`;
+      if (state.elapsed >= MAX_REC_S) stopRecording();
+    }, 100);
+  }
+
+  function stopRecording() {
+    if (state.recorder && state.recorder.state === 'recording') state.recorder.stop();
+  }
+
+  $('goRecord').onclick = openCamera;
+  $('camClose').onclick = () => { closeCamera(); show('setup'); };
+  $('timerChip').onclick = () => { state.timer = !state.timer; resetRecUi(); };
+  $('recBtn').onclick = () => {
+    if (state.recorder && state.recorder.state === 'recording') stopRecording();
+    else if (!state.busy) startRecording();
+  };
+
+  // ---------- upload ----------
+  $('goUpload').onclick = () => { $('setupError').textContent = ''; $('fileInput').value = ''; $('fileInput').click(); };
+  $('fileInput').onchange = () => {
+    const f = $('fileInput').files[0]; if (!f) return;
+    const v = document.createElement('video');
+    v.preload = 'metadata';
+    v.onloadedmetadata = () => {
+      URL.revokeObjectURL(v.src);
+      if (v.duration > MAX_UPLOAD_S) {
+        $('setupError').textContent = `That clip is ${Math.round(v.duration)} s. Trim it to one try (${MAX_UPLOAD_S} s or less) in your Photos app, then upload again.`;
+        return;
+      }
+      state.blob = f; state.filename = f.name || 'clip.mp4';
+      openReview(`${v.duration.toFixed(1)} s clip`);
+    };
+    v.onerror = () => { state.blob = f; state.filename = f.name || 'clip.mp4'; openReview('Uploaded clip'); };
+    v.src = URL.createObjectURL(f);
+  };
+
+  // ---------- review ----------
+  function openReview(meta) {
+    $('reviewMeta').textContent = `${meta} · ${state.trick} · ${state.stance}`;
+    const rv = $('reviewVideo');
+    if (rv.src) URL.revokeObjectURL(rv.src);
+    rv.src = URL.createObjectURL(state.blob);
+    show('review');
+  }
+  $('retakeBtn').onclick = () => { $('reviewVideo').pause(); show('setup'); };
+
+  // ---------- analyze ----------
+  $('analyzeBtn').onclick = async () => {
+    $('reviewVideo').pause();
+    show('analyzing');
+    const msgs = ['Uploading clip', 'Finding the moment of the trick', 'Checking each phase', 'Picking your one fix'];
+    let i = 0; $('analyzingMsg').textContent = msgs[0];
+    const tick = setInterval(() => { i = Math.min(i + 1, msgs.length - 1); $('analyzingMsg').textContent = msgs[i]; }, 4000);
+    try {
+      const fd = new FormData();
+      fd.append('trick', state.trick);
+      fd.append('stance', state.stance);
+      fd.append('video', state.blob, state.filename);
+      const res = await fetch('/api/analyze', { method: 'POST', body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Something went wrong.');
+      renderResult(data);
+    } catch (e) {
+      renderError(e.message);
+    } finally {
+      clearInterval(tick);
+    }
+  };
+
+  // ---------- results ----------
+  const OUTCOME = {
+    landed_clean: ['Landed clean', 'good'], landed_sketchy: ['Landed, a bit sketchy', 'mid'], primo: ['Primo landing', 'bad'],
+    under_rotated: ['Under-rotated', 'bad'], over_rotated: ['Over-rotated', 'bad'], no_flip: ['No flip', 'bad'],
+    bailed: ['Bailed', 'bad'], stepped_off: ['Stepped off', 'bad'], unclear: ['Outcome unclear', ''],
+  };
+  const PHASE = { setup: 'Setup', crouch: 'Crouch', pop: 'Pop', slide: 'Slide', drag: 'Drag', flick: 'Flick', level: 'Level in the air', air: 'In the air', catch: 'Catch', landing: 'Landing', ride_away: 'Ride away' };
+  const VERDICT = { good: 'Good', needs_work: 'Needs work', not_visible: 'Not visible' };
+
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+  function renderResult({ result: r, debug }) {
+    const body = $('resultBody'); body.innerHTML = '';
+    const usable = r.video_quality?.usable !== false;
+    const trickOk = !r.trick_detected || r.trick_detected === r.trick_selected;
+
+    body.append(el('h1', null, cap(r.trick_selected)));
+    const [oText, oCls] = OUTCOME[r.outcome] || OUTCOME.unclear;
+    body.append(el('span', `outcome ${oCls}`, usable ? oText : 'Could not judge this clip'));
+
+    if (!usable || !trickOk) {
+      const c = el('div', 'card fix');
+      c.append(el('div', 'label', 'Film it again'));
+      c.append(el('div', 'cue', !trickOk ? `This looks like a ${r.trick_detected}, not a ${r.trick_selected}.` : 'We could not see enough to coach this try.'));
+      if (r.refilm_advice) c.append(el('p', null, r.refilm_advice));
+      if (r.limitations) c.append(el('p', 'muted', r.limitations));
+      c.append(el('p', 'muted', 'This clip does not count against your free analyses.'));
+      body.append(c);
+    } else {
+      const c = el('div', 'card fix');
+      c.append(el('div', 'label', r.primary_mistake ? 'Your one fix' : 'Keep doing this'));
+      if (r.cue) c.append(el('div', 'cue', r.cue));
+      if (r.primary_mistake) {
+        const t = r.primary_mistake.timestamp_s != null ? ` at ${Number(r.primary_mistake.timestamp_s).toFixed(1)} s` : '';
+        c.append(el('p', 'muted', `${r.primary_mistake.name || r.primary_mistake.id}${t}`));
+        if (r.primary_mistake.evidence) c.append(el('p', null, r.primary_mistake.evidence));
+      }
+      body.append(c);
+
+      if (r.drill) {
+        const d = el('div', 'card');
+        d.append(el('div', 'muted', 'Drill before your next try'));
+        d.append(el('p', null, r.drill));
+        body.append(d);
+      }
+    }
+
+    if (Array.isArray(r.phases) && r.phases.length) {
+      body.append(el('h2', null, 'Phase by phase'));
+      const card = el('div', 'card');
+      for (const p of r.phases) {
+        const row = el('div', 'phase');
+        row.append(el('span', `dot ${p.verdict}`));
+        const mid = el('div');
+        mid.append(el('strong', null, PHASE[p.phase] || cap(p.phase || '')));
+        if (p.note) mid.append(el('div', 'muted', p.note));
+        row.append(mid);
+        row.append(el('span', 't', `${VERDICT[p.verdict] || ''}${p.timestamp_s != null && p.verdict !== 'not_visible' ? ` · ${Number(p.timestamp_s).toFixed(1)} s` : ''}`));
+        card.append(row);
+      }
+      body.append(card);
+    }
+
+    const conf = el('div', 'card');
+    const line = el('p'); line.append('How sure we are: ');
+    line.append(el('span', `conf ${r.confidence}`, cap(r.confidence || 'low')));
+    conf.append(line);
+    if (r.limitations && usable && trickOk) conf.append(el('p', 'muted', r.limitations));
+    if (usable && r.refilm_advice) conf.append(el('p', 'muted', `Next clip: ${r.refilm_advice}`));
+    body.append(conf);
+
+    $('debug').textContent = JSON.stringify({ result: r, debug }, null, 2);
+    show('result');
+  }
+
+  function renderError(msg) {
+    const body = $('resultBody'); body.innerHTML = '';
+    body.append(el('h1', null, 'That did not work'));
+    body.append(el('p', 'error', msg));
+    $('debug').textContent = '';
+    show('result');
+  }
+
+  function cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
+
+  $('againBtn').onclick = openCamera;
+  $('changeBtn').onclick = () => show('setup');
+})();
+</script>
+</body>
+</html>

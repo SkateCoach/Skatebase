@@ -1,0 +1,11 @@
+modules = ["nodejs-20"]
+run = "npm install && npm start"
+
+[[ports]]
+localPort = 3000
+externalPort = 80
+
+[deployment]
+deploymentTarget = "cloudrun"
+build = ["sh", "-c", "npm install"]
+run = ["sh", "-c", "npm start"]

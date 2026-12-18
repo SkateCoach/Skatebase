@@ -1,0 +1,35 @@
+{
+  "trick": "kickflip",
+  "version": "0.1-draft",
+  "reviewed_by_coach": false,
+  "summary": "An ollie where the front foot flicks off the corner of the nose so the board spins one full turn along its length, then the skater catches it and lands.",
+  "prerequisite": "A consistent rolling ollie. If the ollie itself fails (no pop, no slide), the fix is an ollie fix.",
+  "foot_placement": {
+    "back": "On the tail, as in an ollie.",
+    "front": "Just behind the front bolts and angled, often closer to the heel-side edge than in an ollie. Do not correct the exact angle unless the outcome clearly points to it."
+  },
+  "phases": [
+    {"id": "setup", "good": "Feet set, shoulders parallel to the board, knees bent.", "visibility": "high"},
+    {"id": "pop", "good": "Tail snaps as in an ollie.", "visibility": "medium"},
+    {"id": "drag", "good": "Front foot slides up the deck toward the nose.", "visibility": "medium"},
+    {"id": "flick", "good": "Front foot leaves the nose corner going up and out; board starts spinning.", "visibility": "low"},
+    {"id": "air", "good": "Both feet lifted out of the way, shoulders square, skater above the board.", "visibility": "high"},
+    {"id": "catch", "good": "Feet return as the grip tape comes back up; board stops spinning.", "visibility": "medium"},
+    {"id": "landing", "good": "Both feet over the bolts, knees bent, board level.", "visibility": "high"},
+    {"id": "ride_away", "good": "Rolling only: skater stays on and rolls straight.", "visibility": "high"}
+  ],
+  "mistakes": [
+    {"id": "K1", "name": "Flicking down", "looks_like": "Front foot ends up on the ground or under the board; board flips low.", "cue": "Flick up and out, not down.", "drill": "Ghost flick: back foot on the ground, front foot on the board, repeat the drag and flick, 20 reps.", "low_visibility": true},
+    {"id": "K2", "name": "Flicking forward", "looks_like": "Board shoots out ahead, or rolls under the front foot and barely turns.", "cue": "Kick off the corner of the nose.", "drill": "Stationary flicks on grass or carpet aiming at the nose corner, 20 reps.", "low_visibility": true},
+    {"id": "K3", "name": "Rocket flip", "looks_like": "Board flips while nose-high and is hard to catch.", "cue": "Drag higher up the nose before the flick.", "drill": "Ollie slide drill, then add the flick, 20 reps.", "low_visibility": false},
+    {"id": "K4", "name": "Jumping forward or away", "looks_like": "Skater lands beside or ahead of the board.", "cue": "Stay over the board, jump up.", "drill": "Kickflips stepping off with the front foot, judging only whether you stay above the board, 10 tries.", "low_visibility": false},
+    {"id": "K5", "name": "Shoulders open", "looks_like": "Board flies behind or rotates sideways; back-foot-only landings.", "cue": "Shoulders parallel to the deck.", "drill": "Shoulder check before every try while riding along a line on the ground, 10 tries.", "low_visibility": false},
+    {"id": "K6", "name": "Weak pop", "looks_like": "Low flip, board barely leaves the ground.", "cue": "Pop like an ollie first.", "drill": "Five clean ollies, then one kickflip, repeated 3 rounds.", "low_visibility": false},
+    {"id": "K7", "name": "Catching early (primo)", "looks_like": "Board lands on its edge; feet come down before the grip comes back up.", "cue": "Feet up a beat longer, catch when you see grip.", "drill": "Flick and catch with the front foot only, step off with the back foot, 10 tries.", "low_visibility": false},
+    {"id": "K8", "name": "Watching feet, missed catch", "looks_like": "Board completes the flip but the skater does not land on it.", "cue": "Eyes on the bolts, back foot catches first.", "drill": "Slow rolling kickflips, stomp both feet when the grip shows, 10 tries.", "low_visibility": false},
+    {"id": "K9", "name": "Front foot hits the board", "looks_like": "Front foot does not clear the spinning board; board stops mid-flip.", "cue": "Get the front foot out of the way after the flick.", "drill": "Ghost flick with an exaggerated knee lift, 20 reps.", "low_visibility": false}
+  ],
+  "ollie_mistakes_apply": ["O2", "O4", "O7"],
+  "outcomes": ["landed_clean", "landed_sketchy", "primo", "under_rotated", "over_rotated", "no_flip", "bailed"],
+  "not_technique": "Worn grip tape: if the front foot slips off the corner with no flip, suggest checking grip as a secondary note."
+}
