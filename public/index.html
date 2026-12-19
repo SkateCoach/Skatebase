@@ -166,8 +166,8 @@
 <!-- 4. Analyzing -->
 <section id="analyzing" class="screen">
   <div class="spinner"></div>
-  <h1 style="text-align:center">Reviewing your try</h1>
-  <p class="muted" style="text-align:center" id="analyzingMsg">Uploading clip</p>
+  <h1 style="text-align:center" id="analyzingTitle">Uploading</h1>
+  <p class="muted" style="text-align:center" id="analyzingMsg">0%</p>
 </section>
 
 <!-- 5. Result -->
@@ -200,6 +200,7 @@
 (() => {
   const MAX_REC_S = 10;
   const MAX_UPLOAD_S = 20;
+  const MAX_MB = 80;
   const $ = (id) => document.getElementById(id);
   const state = { trick: 'ollie', stance: 'regular', blob: null, filename: 'clip.mp4', timer: false, stream: null, recorder: null };
 
@@ -333,6 +334,10 @@
   $('goUpload').onclick = () => { $('setupError').textContent = ''; $('fileInput').value = ''; $('fileInput').click(); };
   $('fileInput').onchange = () => {
     const f = $('fileInput').files[0]; if (!f) return;
+    if (f.size > MAX_MB * 1024 * 1024) {
+      $('setupError').textContent = `That clip is over ${MAX_MB} MB. Trim it to one try and upload again.`;
+      return;
+    }
     const v = document.createElement('video');
     v.preload = 'metadata';
     v.onloadedmetadata = () => {
@@ -359,26 +364,44 @@
   $('retakeBtn').onclick = () => { $('reviewVideo').pause(); show('setup'); };
 
   // ---------- analyze ----------
-  $('analyzeBtn').onclick = async () => {
+  $('analyzeBtn').onclick = () => {
     $('reviewVideo').pause();
-    show('analyzing');
-    const msgs = ['Uploading clip', 'Finding the moment of the trick', 'Checking each phase', 'Picking your one fix'];
-    let i = 0; $('analyzingMsg').textContent = msgs[0];
-    const tick = setInterval(() => { i = Math.min(i + 1, msgs.length - 1); $('analyzingMsg').textContent = msgs[i]; }, 4000);
-    try {
-      const fd = new FormData();
-      fd.append('trick', state.trick);
-      fd.append('stance', state.stance);
-      fd.append('video', state.blob, state.filename);
-      const res = await fetch('/api/analyze', { method: 'POST', body: fd });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Something went wrong.');
-      renderResult(data);
-    } catch (e) {
-      renderError(e.message);
-    } finally {
-      clearInterval(tick);
+    if (state.blob && state.blob.size > MAX_MB * 1024 * 1024) {
+      renderError(`That clip is over ${MAX_MB} MB. Trim it to one try and try again.`);
+      return;
     }
+    show('analyzing');
+    $('analyzingTitle').textContent = 'Uploading';
+    $('analyzingMsg').textContent = '0%';
+    const fd = new FormData();
+    fd.append('trick', state.trick);
+    fd.append('stance', state.stance);
+    fd.append('video', state.blob, state.filename);
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/analyze');
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total > 0) {
+        const pct = Math.min(100, Math.round((e.loaded / e.total) * 100));
+        $('analyzingMsg').textContent = `${pct}%`;
+      } else {
+        $('analyzingMsg').textContent = '';
+      }
+    };
+    xhr.upload.onload = () => {
+      $('analyzingTitle').textContent = 'Reviewing your try';
+      $('analyzingMsg').textContent = '';
+    };
+    xhr.onload = () => {
+      let data = {};
+      try { data = JSON.parse(xhr.responseText); } catch {}
+      if (xhr.status >= 200 && xhr.status < 300) {
+        renderResult(data);
+      } else {
+        renderError(data.error || 'Something went wrong.');
+      }
+    };
+    xhr.onerror = () => renderError('Upload failed. Check your connection and try again.');
+    xhr.send(fd);
   };
 
   // ---------- local replay ----------
