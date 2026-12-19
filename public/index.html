@@ -93,6 +93,9 @@
   .phase .t { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
   .conf { font-weight: 700; }
   .conf.high { color: var(--good); } .conf.medium { color: var(--warn); } .conf.low { color: var(--bad); }
+  .fb-seg { grid-template-columns: repeat(3, 1fr); margin-top: 10px; }
+  .fb-seg button { padding: 11px 0; font-size: 15px; }
+  .fb-note { width: 100%; margin-top: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; font-size: 14px; }
   details { margin-top: 18px; color: var(--muted); font-size: 13px; }
   pre { white-space: pre-wrap; word-break: break-word; }
   .error { color: var(--bad); }
@@ -618,7 +621,33 @@
 
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
-  function renderResult({ result: r, debug }) {
+  function renderFeedback(id) {
+    const card = el('div', 'card');
+    card.append(el('div', 'muted', 'Was this fix right?'));
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'fb-note';
+    input.placeholder = 'Optional note';
+    input.maxLength = 300;
+    const row = el('div', 'seg fb-seg');
+    for (const [val, label] of [['yes', 'Yes'], ['partly', 'Partly'], ['no', 'No']]) {
+      const b = el('button', null, label);
+      b.onclick = () => {
+        const note = input.value.trim();
+        card.replaceChildren(el('p', 'muted', 'Thanks, noted.'));
+        fetch('/api/feedback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, feedback: val, note }),
+        }).catch(() => {});
+      };
+      row.append(b);
+    }
+    card.append(input, row);
+    return card;
+  }
+
+  function renderResult({ id, result: r, debug }) {
     const body = $('resultBody'); body.innerHTML = '';
     const usable = r.video_quality?.usable !== false;
     const trickOk = !r.trick_detected || r.trick_detected === r.trick_selected;
@@ -637,6 +666,7 @@
       if (r.limitations) c.append(el('p', 'muted', r.limitations));
       c.append(el('p', 'muted', 'This clip does not count against your free analyses.'));
       body.append(c);
+      if (id) body.append(renderFeedback(id));
     } else {
       const c = el('div', 'card fix');
       c.append(el('div', 'label', r.primary_mistake ? 'Your one fix' : 'Keep doing this'));
@@ -647,6 +677,7 @@
         if (r.primary_mistake.evidence) c.append(el('p', null, r.primary_mistake.evidence));
       }
       body.append(c);
+      if (id) body.append(renderFeedback(id));
 
       if (r.drill) {
         const d = el('div', 'card');
