@@ -56,6 +56,29 @@
   @keyframes spin { to { transform: rotate(360deg); } }
 
   /* results */
+  #playback { margin-bottom: 22px; }
+  .replay-frame { position: relative; background: #000; border-radius: var(--r); overflow: hidden; }
+  #replay, #skeleton { display: block; width: 100%; height: 100%; object-fit: contain; }
+  #replay { height: auto; max-height: 46vh; max-height: 46dvh; }
+  #skeleton { position: absolute; inset: 0; pointer-events: none; }
+  #timeline { position: relative; margin: 4px 16px; height: 44px; }
+  #timeline::before, #progress { position: absolute; top: 20px; border-radius: 4px; height: 4px; }
+  #timeline::before { content: ""; width: 100%; background: #474b51; }
+  #progress { background: var(--muted); }
+  .mark { position: absolute; transform: translate(-50%,-50%); padding: 0; border: 0; background: none; width: 32px; height: 36px; touch-action: manipulation; }
+  .mark::after { content: ""; display: block; margin: auto; width: 11px; height: 11px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 2px var(--bg); }
+  .mark::before { content: ""; position: absolute; bottom: calc(50% + 8px); left: 50%; width: 1px; height: var(--stem); background: var(--muted); pointer-events: none; }
+  .mark.work::after { background: var(--warn); }
+  .mark.main::after { width: 18px; height: 18px; background: var(--accent); }
+  .mark.main.shared::after { background: radial-gradient(circle, var(--phase) 35%, var(--bg) 38% 47%, var(--accent) 50%); }
+  #moment { margin: 0 0 10px; padding: 13px; font-size: 16px; }
+  #speeds { grid-template-columns: repeat(3, 1fr); }
+  #speeds button { padding: 11px 0; font-size: 15px; }
+  #linesToggle { width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 14px 0 6px; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; }
+  #linesToggle::after { content: ""; width: 44px; height: 26px; border-radius: 16px; background: radial-gradient(circle at 13px center, white 9px, transparent 10px), #484b51; }
+  #linesToggle[aria-checked=true]::after { background: radial-gradient(circle at 31px center, var(--bg) 9px, transparent 10px), var(--accent); }
+  #linesToggle[aria-busy=true]::after { opacity: .55; }
+  #linesNote { display: block; font-size: 13px; }
   .outcome { display: inline-block; padding: 6px 12px; border-radius: 999px; font-weight: 700; font-size: 14px; background: var(--line); }
   .outcome.good { background: var(--good); color: #0d2416; }
   .outcome.mid { background: var(--warn); color: #2b1a00; }
@@ -149,6 +172,23 @@
 
 <!-- 5. Result -->
 <section id="result" class="screen">
+  <div id="playback" hidden>
+    <div class="replay-frame">
+      <video id="replay" controls muted playsinline preload="metadata" aria-label="Your attempt"></video>
+      <canvas id="skeleton" aria-hidden="true"></canvas>
+    </div>
+    <div id="timeline" role="group" aria-label="Jump to a phase"></div>
+    <button class="btn primary" id="moment" aria-pressed="false">Watch the moment</button>
+    <div class="seg" id="speeds" role="group" aria-label="Playback speed">
+      <button data-rate="1">1x</button>
+      <button data-rate="0.5">0.5x</button>
+      <button data-rate="0.25">0.25x</button>
+    </div>
+    <div id="lines">
+      <button id="linesToggle" role="switch" aria-checked="false" aria-describedby="linesNote">Body lines</button>
+      <small id="linesNote" class="muted">Body lines track you, not the board. Your fix comes from the review above.</small>
+    </div>
+  </div>
   <div id="resultBody"></div>
   <button class="btn primary" id="againBtn">Film the next try</button>
   <button class="btn secondary" id="changeBtn">Change trick</button>
@@ -171,6 +211,7 @@
   const save = () => { try { localStorage.setItem('skatebase', JSON.stringify({ trick: state.trick, stance: state.stance })); } catch {} };
 
   function show(id) {
+    if (id !== 'result' && !$('playback').hidden) closePlayback();
     document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
     window.scrollTo(0, 0);
   }
@@ -339,6 +380,211 @@
     }
   };
 
+  // ---------- local replay ----------
+  const replay = $('replay');
+  const timeline = $('timeline');
+  const moment = $('moment');
+  const progress = el('div');
+  progress.id = 'progress';
+  let duration = 0, mistake = null, loop = null, tickId;
+  const validTime = t => Number.isFinite(t) && t >= 0;
+
+  function drawTimeline(phases) {
+    timeline.replaceChildren(progress);
+    const marks = new Map();
+    for (const p of phases) {
+      if (!validTime(p.timestamp_s) || !['good', 'needs_work'].includes(p.verdict)) continue;
+      const t = Math.min(duration, p.timestamp_s);
+      if (!marks.has(t)) marks.set(t, { labels: [] });
+      const mark = marks.get(t);
+      mark.labels.push(`${PHASE[p.phase] || p.phase}: ${VERDICT[p.verdict]}`);
+      if (p.verdict === 'needs_work') mark.work = true;
+    }
+    if (mistake !== null) {
+      const mark = marks.get(mistake) || { labels: [] };
+      mark.main = true;
+      mark.labels.push('Primary mistake');
+      marks.set(mistake, mark);
+    }
+    // Stagger nearby touch targets vertically, retaining exact time positions.
+    const ends = [];
+    const dots = [];
+    for (const [t, mark] of [...marks].sort(([a], [b]) => a - b)) {
+      const x = t / duration;
+      let lane = ends.findIndex(end => x * timeline.clientWidth >= end);
+      if (lane < 0) lane = ends.length;
+      ends[lane] = x * timeline.clientWidth + 32;
+      const dot = el('button', 'mark');
+      dot.classList.toggle('work', !!mark.work);
+      dot.classList.toggle('main', !!mark.main);
+      dot.classList.toggle('shared', mark.labels.length > 1);
+      dot.style.setProperty('--phase', mark.work ? 'var(--warn)' : 'var(--good)');
+      dot.style.left = `${x * 100}%`;
+      dot.style.setProperty('--stem', `${Math.max(0, lane * 36 - 8)}px`);
+      dot.setAttribute('aria-label', `${mark.labels.join(', ')} at ${t}s`);
+      dot.onclick = () => {
+        stopLoop();
+        replay.pause();
+        replay.currentTime = t;
+      };
+      dots.push({ dot, lane });
+      timeline.append(dot);
+    }
+    timeline.style.height = `${Math.max(1, ends.length) * 36 + 8}px`;
+    for (const { dot, lane } of dots) dot.style.top = `${22 + lane * 36}px`;
+    updateProgress();
+  }
+
+  function updateProgress() {
+    progress.style.width = `${duration ? Math.min(1, replay.currentTime / duration) * 100 : 0}%`;
+  }
+  function setSpeed(rate) {
+    replay.playbackRate = rate;
+    for (const btn of $('speeds').children) btn.setAttribute('aria-pressed', String(+btn.dataset.rate === rate));
+  }
+  function stopLoop() {
+    loop = null;
+    moment.setAttribute('aria-pressed', 'false');
+    moment.textContent = 'Watch the moment';
+  }
+  for (const btn of $('speeds').children) btn.onclick = () => {
+    stopLoop();
+    setSpeed(+btn.dataset.rate);
+  };
+  moment.onclick = () => {
+    if (loop) {
+      stopLoop();
+      replay.pause();
+      return;
+    }
+    loop = { start: Math.max(0, mistake - .8), end: Math.min(duration, mistake + .8) };
+    moment.setAttribute('aria-pressed', 'true');
+    moment.textContent = 'Stop loop';
+    replay.currentTime = loop.start;
+    setSpeed(.25);
+    replay.play().catch(stopLoop);
+  };
+  function tick() {
+    if (replay.paused) return;
+    if (loop && !replay.seeking && (replay.currentTime >= loop.end || replay.currentTime < loop.start - .03)) {
+      replay.currentTime = loop.start;
+    }
+    updateProgress();
+    drawPose();
+    tickId = requestAnimationFrame(tick);
+  }
+  replay.onplaying = () => { cancelAnimationFrame(tickId); tick(); };
+  replay.onpause = () => cancelAnimationFrame(tickId);
+  replay.onended = () => {
+    if (!loop) return;
+    replay.currentTime = loop.start;
+    replay.play().catch(stopLoop);
+  };
+  replay.onseeked = () => { updateProgress(); drawPose(); };
+  replay.onloadeddata = () => drawPose();
+
+  function openPlayback(r, clip) {
+    $('playback').hidden = false;
+    replay.src = $('reviewVideo').src + '#t=0.001'; // show the first frame on iOS using the same blob
+    setSpeed(1);
+    function layout() {
+      duration = Number.isFinite(replay.duration) && replay.duration > 0 ? replay.duration : clip?.duration;
+      if (!duration) return;
+      const t = r.primary_mistake?.timestamp_s;
+      mistake = validTime(t) ? Math.min(duration, t) : null;
+      moment.hidden = mistake === null;
+      drawTimeline(r.phases || []);
+    }
+    moment.hidden = true;
+    timeline.replaceChildren();
+    replay.ondurationchange = layout;
+    window.addEventListener('resize', layout);
+    layout();
+  }
+  function closePlayback() {
+    stopLoop();
+    replay.pause();
+    window.removeEventListener('resize', replay.ondurationchange);
+    replay.ondurationchange = null;
+    replay.removeAttribute('src');
+    replay.load();
+    setLines(false);
+    $('playback').hidden = true;
+  }
+
+  // ---------- on-device body lines ----------
+  const canvas = $('skeleton');
+  const toggle = $('linesToggle');
+  const links = [[11,12],[11,23],[12,24],[23,24],[23,25],[24,26],[25,27],[26,28],
+    [27,29],[28,30],[29,31],[30,32],[27,31],[28,32]];
+  let pose, loading, enabled = false, lastFrame = -1, lastTime = 0;
+  async function loadPose() {
+    const cdn = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304';
+    const { FilesetResolver, PoseLandmarker } = await import(`${cdn}/vision_bundle.mjs`);
+    const files = await FilesetResolver.forVisionTasks(`${cdn}/wasm`);
+    const modelAssetPath = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+    const create = delegate => PoseLandmarker.createFromOptions(files, {
+      baseOptions: { modelAssetPath, delegate }, runningMode: 'VIDEO'
+    });
+    try { return await create('GPU'); } catch { return create('CPU'); }
+  }
+  function setLines(on) {
+    enabled = on;
+    toggle.setAttribute('aria-checked', String(on));
+    lastFrame = -1;
+    canvas.width = 0;
+    if (on) drawPose();
+  }
+  function hideLines() {
+    setLines(false);
+    $('lines').hidden = true;
+  }
+  toggle.onclick = async () => {
+    setLines(!enabled);
+    if (!enabled || pose) return;
+    toggle.setAttribute('aria-busy', 'true');
+    try {
+      loading ||= loadPose();
+      pose = await loading;
+      drawPose();
+    } catch { hideLines(); }
+    finally { toggle.removeAttribute('aria-busy'); }
+  };
+  function drawPose() {
+    if (!enabled || !pose || replay.seeking || replay.readyState < 2 || lastFrame === replay.currentTime) return;
+    const now = performance.now();
+    if (!replay.paused && now - lastTime < 50) return;
+    lastFrame = replay.currentTime;
+    // MediaPipe timestamps must increase even when the clip loops or seeks back.
+    lastTime = Math.max(Math.ceil(now), lastTime + 1);
+    try {
+      const w = 800, h = Math.round(w * replay.videoHeight / replay.videoWidth);
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, w, h);
+      const points = pose.detectForVideo(replay, lastTime).landmarks[0];
+      if (!points) return;
+      const joints = new Set();
+      ctx.beginPath();
+      for (const [a,b] of links) {
+        const p = points[a], q = points[b];
+        if (p.visibility < .5 || q.visibility < .5) continue;
+        ctx.moveTo(p.x*w, p.y*h);
+        ctx.lineTo(q.x*w, q.y*h);
+        joints.add(p); joints.add(q);
+      }
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = 'white';
+      ctx.stroke();
+      ctx.fillStyle = getComputedStyle(canvas).getPropertyValue('--accent').trim();
+      for (const p of joints) {
+        ctx.beginPath();
+        ctx.arc(p.x*w, p.y*h, 8, 0, Math.PI*2);
+        ctx.fill();
+      }
+    } catch { hideLines(); }
+  }
+
   // ---------- results ----------
   const OUTCOME = {
     landed_clean: ['Landed clean', 'good'], landed_sketchy: ['Landed, a bit sketchy', 'mid'], primo: ['Primo landing', 'bad'],
@@ -412,6 +658,7 @@
 
     $('debug').textContent = JSON.stringify({ result: r, debug }, null, 2);
     show('result');
+    openPlayback(r, debug?.clip);
   }
 
   function renderError(msg) {
