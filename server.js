@@ -1,4 +1,4 @@
-// SkateBase server: serves the mobile page and runs one analysis per upload.
+// TrickLab server: serves the web app, the API for the iPhone app, and runs one analysis per upload.
 // The API key stays here, never in the browser. Uploaded clips are deleted
 // as soon as the analysis finishes.
 
@@ -10,16 +10,35 @@ const os = require('os');
 const path = require('path');
 const { analyzeVideo, TRICKS } = require('./lib/analyze');
 const { probe } = require('./lib/frames');
+const store = require('./lib/store');
+const { MODEL } = require('./lib/analyze');
 
 const PORT = process.env.PORT || 3000;
 const MAX_MB = 80;
 const MAX_SECONDS = 20;               // 10 s recordings; uploads may be slow-motion exports
 const RATE_LIMIT_PER_HOUR = Number(process.env.RATE_LIMIT_PER_HOUR || 20);
-const DATA_DIR = path.join(__dirname, 'data');
-const LOG_FILE = path.join(DATA_DIR, 'analyses.jsonl');
+const IDEMPOTENCY_TTL_MS = 15 * 60_000;
+const API_VERSION = 1;
+const aiConfigured = () => Boolean(process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY);
 
-if (!process.env.ANTHROPIC_API_KEY) {
-  console.warn('ANTHROPIC_API_KEY is not set. Add it in Replit Secrets before analyzing.');
+if (!aiConfigured()) {
+  console.warn('No Anthropic credentials found. Enable Replit AI Integrations (Anthropic) or set ANTHROPIC_API_KEY.');
+}
+
+// Same clip sent twice (retry after a dropped connection) returns the first
+// result instead of paying for a second analysis. Kept in memory for 15 min.
+const idem = new Map(); // key -> { at, promise }
+function idemGet(key) {
+  const hit = key && idem.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at > IDEMPOTENCY_TTL_MS) { idem.delete(key); return null; }
+  return hit.promise;
+}
+function idemSet(key, promise) {
+  if (!key) return;
+  idem.set(key, { at: Date.now(), promise });
+  promise.catch(() => idem.delete(key)); // failures may be retried for real
+  if (idem.size > 500) for (const [k, v] of idem) if (Date.now() - v.at > IDEMPOTENCY_TTL_MS) idem.delete(k);
 }
 
 const app = express();
@@ -77,6 +96,24 @@ app.post('/api/analyze', rateLimit, (req, res) => {
         return res.status(400).json({ error: 'Clip is too short to see an attempt.' });
       }
 
+      const idemKey = typeof req.body.idempotency_key === 'string' ? req.body.idempotency_key.slice(0, 100) : '';
+      const source = req.body.source === 'ios' ? 'ios' : 'web';
+      const cached = idemGet(idemKey);
+      if (cached) return res.json(await cached);
+
+      const work = runAnalysis(file, { trick, stance, source });
+      idemSet(idemKey, work);
+      res.json(await work);
+    } catch (e) {
+      console.error('analysis failed:', e);
+      res.status(502).json({ error: 'The analysis failed. Your clip was not counted. Please try again.' });
+    } finally {
+      cleanup();
+    }
+  });
+});
+
+async function runAnalysis(file, { trick, stance, source }) {
       const out = await analyzeVideo(file, { trick, stance });
       const id = crypto.randomUUID();
       const usage = out.debug?.usage || {};
@@ -94,24 +131,19 @@ app.post('/api/analyze', rateLimit, (req, res) => {
         confidence: out.result.confidence ?? null,
         cue: out.result.cue ?? null,
         total_ms: out.debug?.total_ms ?? null,
+        input_tokens: usage.input_tokens ?? null,
+        output_tokens: usage.output_tokens ?? null,
         tokens,
+        source,
       };
       try {
-        fs.mkdirSync(DATA_DIR, { recursive: true });
-        fs.appendFileSync(LOG_FILE, `${JSON.stringify(entry)}\n`);
+        await store.addAnalysis(entry);
       } catch (logErr) {
         console.error('failed to log analysis:', logErr);
       }
-      console.log(JSON.stringify({ at: entry.time, id, trick, ...out.debug, outcome: out.result.outcome, primary: out.result.primary_mistake?.id ?? null }));
-      res.json({ id, ...out });
-    } catch (e) {
-      console.error('analysis failed:', e);
-      res.status(502).json({ error: 'The analysis failed. Your clip was not counted. Please try again.' });
-    } finally {
-      cleanup();
-    }
-  });
-});
+      console.log(JSON.stringify({ at: entry.time, id, trick, source, ...out.debug, outcome: out.result.outcome, primary: out.result.primary_mistake?.id ?? null }));
+      return { api_version: API_VERSION, id, ...out };
+}
 
 app.post('/api/feedback', (req, res) => {
   const id = typeof req.body?.id === 'string' ? req.body.id.trim() : '';
@@ -120,26 +152,9 @@ app.post('/api/feedback', (req, res) => {
   if (!id || !['yes', 'partly', 'no'].includes(feedback)) {
     return res.status(400).json({ error: 'Invalid feedback.' });
   }
-  if (!fs.existsSync(LOG_FILE)) return res.status(404).json({ error: 'Analysis not found.' });
-  const lines = fs.readFileSync(LOG_FILE, 'utf8').split('\n').filter(Boolean);
-  let found = false;
-  const updated = lines.map((line) => {
-    try {
-      const row = JSON.parse(line);
-      if (row.id === id) {
-        found = true;
-        row.feedback = feedback;
-        if (note) row.note = note;
-        else delete row.note;
-        row.feedback_time = new Date().toISOString();
-        return JSON.stringify(row);
-      }
-    } catch {}
-    return line;
-  });
-  if (!found) return res.status(404).json({ error: 'Analysis not found.' });
-  fs.writeFileSync(LOG_FILE, `${updated.join('\n')}\n`);
-  res.json({ ok: true });
+  store.setFeedback(id, feedback, note)
+    .then((found) => (found ? res.json({ ok: true }) : res.status(404).json({ error: 'Analysis not found.' })))
+    .catch((e) => { console.error('feedback failed:', e); res.status(500).json({ error: 'Could not save feedback.' }); });
 });
 
 function esc(s) {
@@ -161,21 +176,15 @@ function checkReviewAuth(req, res) {
     const b = Buffer.from(secret);
     if (a.length === b.length && crypto.timingSafeEqual(a, b)) return true;
   }
-  res.setHeader('WWW-Authenticate', 'Basic realm="SkateBase Review"');
+  res.setHeader('WWW-Authenticate', 'Basic realm="TrickLab Review"');
   res.status(401).send('Authentication required.');
   return false;
 }
 
-app.get('/review', (req, res) => {
+app.get('/review', async (req, res) => {
   if (!checkReviewAuth(req, res)) return;
-  const rows = [];
-  if (fs.existsSync(LOG_FILE)) {
-    for (const line of fs.readFileSync(LOG_FILE, 'utf8').split('\n')) {
-      if (!line.trim()) continue;
-      try { rows.push(JSON.parse(line)); } catch {}
-    }
-  }
-  rows.reverse();
+  let rows = [];
+  try { rows = await store.listAnalyses(500); } catch (e) { console.error('review load failed:', e); }
   const count = rows.length;
   const rated = rows.filter((r) => ['yes', 'partly', 'no'].includes(r.feedback));
   const yesCount = rated.filter((r) => r.feedback === 'yes').length;
@@ -202,7 +211,7 @@ app.get('/review', (req, res) => {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SkateBase Review</title>
+<title>TrickLab Review</title>
 <style>
   :root { --bg:#121316; --card:#1c1e22; --line:#2c2f35; --text:#f2f2f0; --muted:#9a9ea6; --accent:#e4ff3d; --good:#5fd38a; --warn:#ffb547; --bad:#ff6b5e; }
   * { box-sizing: border-box; }
@@ -225,7 +234,7 @@ app.get('/review', (req, res) => {
 </style>
 </head>
 <body>
-  <h1>SkateBase Review</h1>
+  <h1>TrickLab Review</h1>
   <div class="stats">
     <div class="stat"><div class="k">Analyses</div><div class="v">${count}</div></div>
     <div class="stat"><div class="k">Yes</div><div class="v">${pctYes}%</div></div>
@@ -242,6 +251,60 @@ app.get('/review', (req, res) => {
 </html>`);
 });
 
-app.get('/api/health', (req, res) => res.json({ ok: true, key: Boolean(process.env.ANTHROPIC_API_KEY) }));
+app.get('/api/health', async (req, res) => res.json({
+  ok: true, api_version: API_VERSION, model: MODEL, ai_configured: aiConfigured(), storage: store.mode(), db: await store.health(),
+}));
 
-app.listen(PORT, '0.0.0.0', () => console.log(`SkateBase running on port ${PORT}`));
+app.get('/privacy', (req, res) => sendPage(res, 'TrickLab privacy policy', PRIVACY_HTML()));
+app.get('/support', (req, res) => sendPage(res, 'TrickLab support', SUPPORT_HTML()));
+
+const contactLine = () => (process.env.SUPPORT_EMAIL
+  ? `<p>Contact: <a href="mailto:${esc(process.env.SUPPORT_EMAIL)}">${esc(process.env.SUPPORT_EMAIL)}</a></p>`
+  : '<p>Contact: use the support link on the TrickLab App Store page.</p>');
+
+const PRIVACY_HTML = () => `
+<h1>TrickLab privacy policy</h1>
+<p class="muted">Last updated December 19, 2026</p>
+<h2>What we collect</h2>
+<p>When you ask for an analysis, the app uploads the one video clip you chose, plus the trick and stance you picked. If you rate a result, we keep your Yes, Partly or No answer and any note you typed.</p>
+<p>TrickLab has no accounts. We do not collect your name, email, contacts, location or device identifiers, and we do not use advertising or tracking.</p>
+<h2>How the clip is used</h2>
+<p>Our server pulls about 24 still frames from your clip and sends those frames, with the trick and stance, to Claude, an AI model made by Anthropic, PBC, through Replit's AI service. Claude returns the coaching you see. The app asks your permission before the first time this happens, and you can withdraw it in Settings.</p>
+<p>The video and the frames are deleted from our server as soon as the analysis finishes. We do not use your clip to train AI models.</p>
+<h2>What we keep</h2>
+<p>We keep the text result of each analysis (trick, outcome, the fix, confidence, timing) and any rating you gave, without your name or account, to measure and improve coaching quality.</p>
+<p>The app also keeps your trick, stance and consent choice on your phone. Deleting the app removes them.</p>
+<h2>Sharing</h2>
+<p>We do not sell or rent data. The only outside services that handle your data are Replit (hosting and AI access) and Anthropic (analysis), and only to provide the coaching.</p>
+<h2>Children</h2>
+<p>TrickLab is not directed at children under 13. If you are under 13, ask a parent or guardian to use it with you.</p>
+<h2>Contact</h2>
+${contactLine()}`;
+
+const SUPPORT_HTML = () => `
+<h1>TrickLab support</h1>
+<p>TrickLab reviews a short clip of your ollie or kickflip and gives you one fix and one drill.</p>
+<h2>Getting a good analysis</h2>
+<ul>
+<li>Film from the side, low, about knee height.</li>
+<li>Keep your whole body and the whole board in frame from setup to landing.</li>
+<li>One try per clip, 10 seconds or less.</li>
+</ul>
+<h2>Something went wrong</h2>
+<p>If an analysis fails, tap Retry. A failed analysis is never counted. If the app says it can't judge a clip, film again using the tips above.</p>
+<h2>Contact</h2>
+${contactLine()}
+<p><a href="/privacy">Privacy policy</a></p>`;
+
+function sendPage(res, title, body) {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title)}</title><style>
+body{margin:0 auto;max-width:680px;padding:24px 18px 48px;background:#131416;color:#F4F4F5;font:16px/1.55 system-ui,-apple-system,sans-serif}
+h1{font-size:28px;margin:0 0 6px}h2{font-size:18px;margin:26px 0 6px}a{color:#E5FF49}.muted{color:#A1A1AA}li{margin:4px 0}
+</style></head><body>${body}</body></html>`);
+}
+
+store.init()
+  .catch((e) => console.error('database init failed, using file storage:', e.message))
+  .finally(() => app.listen(PORT, '0.0.0.0', () => console.log(`TrickLab running on port ${PORT} (storage: ${store.mode()})`)));

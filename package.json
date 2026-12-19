@@ -1,12 +1,13 @@
 {
-  "name": "skatebase",
+  "name": "tricklab",
   "version": "0.1.0",
   "private": true,
-  "description": "SkateBase core loop: record or upload one skate attempt, get an AI analysis grounded in the coaching knowledge base.",
+  "description": "TrickLab server: record or upload one skate attempt, get an AI analysis grounded in the coaching knowledge base. Serves the web app and the API for the iPhone app.",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "eval": "node eval/run.js"
+    "eval": "node eval/run.js",
+    "test": "node --test test/frames.test.js"
   },
   "engines": {
     "node": ">=18"
@@ -16,6 +17,7 @@
     "express": "^4.19.2",
     "ffmpeg-static": "^5.2.0",
     "ffprobe-static": "^3.1.0",
-    "multer": "^1.4.5-lts.1"
+    "multer": "^1.4.5-lts.1",
+    "pg": "^8.13.1"
   }
 }

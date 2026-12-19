@@ -1,4 +1,4 @@
-# SkateBase: record or upload, then analyze
+# TrickLab: record or upload, then analyze
 
 The one loop that matters: pick ollie or kickflip, record up to 10 seconds (or upload a clip), get one fix, one drill and a phase-by-phase read, with an honest confidence level.
 
@@ -34,3 +34,20 @@ The one loop that matters: pick ollie or kickflip, record up to 10 seconds (or u
 - In-app recording is normal speed. For kickflips, slow-motion clips uploaded from the library give the AI a much better look at the flick.
 - The knowledge base is draft v0.1, not yet reviewed by a coach.
 - No accounts, payments or history yet, by design.
+
+## Server settings (Replit Secrets)
+
+| Name | Needed | What it does |
+| --- | --- | --- |
+| Replit AI Integrations (Anthropic) | Yes | Supplies Claude credentials. A plain ANTHROPIC_API_KEY also works |
+| DATABASE_URL | Yes for production | Added automatically when you add a Replit PostgreSQL database. Without it, logs go to a file that is lost on redeploy |
+| MODEL | No | Defaults to claude-sonnet-4-6 |
+| REVIEW_PASSWORD | For /review | Password for the quality review page |
+| SUPPORT_EMAIL | For the App Store | Shown on /privacy and /support |
+| RATE_LIMIT_PER_HOUR | No | Defaults to 20 analyses per IP per hour |
+
+Public pages: /privacy and /support (used in the App Store listing). Health check: /api/health.
+
+## iPhone app
+
+The native app lives in `mobile/` (Expo). It calls this server's API. See `mobile/README.md`.
