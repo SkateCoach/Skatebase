@@ -1,0 +1,52 @@
+{
+  "expo": {
+    "name": "TrickLab",
+    "slug": "tricklab",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#131416",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#131416"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.tricklab.app",
+      "buildNumber": "1",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "com.tricklab.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#131416",
+        "foregroundImage": "./assets/android-icon-foreground.png"
+      }
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "TrickLab uses the camera to record your skate trick so it can coach you.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "TrickLab opens your library so you can choose a skate clip to get coached on.",
+          "cameraPermission": "TrickLab uses the camera to record your skate trick so it can coach you.",
+          "microphonePermission": false
+        }
+      ]
+    ],
+    "extra": {
+      "apiBaseUrl": "REPLACE_WITH_PUBLISHED_SERVER_URL"
+    }
+  }
+}
