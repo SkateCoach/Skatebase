@@ -56,7 +56,7 @@
   @keyframes spin { to { transform: rotate(360deg); } }
 
   /* results */
-  #playback { margin-bottom: 22px; }
+  #playback { margin: 14px 0 22px; }
   .replay-frame { position: relative; background: #000; border-radius: var(--r); overflow: hidden; }
   #replay, #skeleton { display: block; width: 100%; height: 100%; object-fit: contain; }
   #replay { height: auto; max-height: 46vh; max-height: 46dvh; }
@@ -67,10 +67,10 @@
   #progress { background: var(--muted); }
   .mark { position: absolute; transform: translate(-50%,-50%); padding: 0; border: 0; background: none; width: 32px; height: 36px; touch-action: manipulation; }
   .mark::after { content: ""; display: block; margin: auto; width: 11px; height: 11px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 2px var(--bg); }
-  .mark::before { content: ""; position: absolute; bottom: calc(50% + 8px); left: 50%; width: 1px; height: var(--stem); background: var(--muted); pointer-events: none; }
+  .mark { top: 50%; }
+  .mark.main { z-index: 1; }
   .mark.work::after { background: var(--warn); }
   .mark.main::after { width: 18px; height: 18px; background: var(--accent); }
-  .mark.main.shared::after { background: radial-gradient(circle, var(--phase) 35%, var(--bg) 38% 47%, var(--accent) 50%); }
   #moment { margin: 0 0 10px; padding: 13px; font-size: 16px; }
   #speeds { grid-template-columns: repeat(3, 1fr); }
   #speeds button { padding: 11px 0; font-size: 15px; }
@@ -172,6 +172,7 @@
 
 <!-- 5. Result -->
 <section id="result" class="screen">
+  <div id="resultHeading"></div>
   <div id="playback" hidden>
     <div class="replay-frame">
       <video id="replay" controls muted playsinline preload="metadata" aria-label="Your attempt"></video>
@@ -387,51 +388,42 @@
   const progress = el('div');
   progress.id = 'progress';
   let duration = 0, mistake = null, loop = null, tickId;
+  let replayUrl = null;
   const validTime = t => Number.isFinite(t) && t >= 0;
 
   function drawTimeline(phases) {
     timeline.replaceChildren(progress);
-    const marks = new Map();
+    const marks = [];
     for (const p of phases) {
       if (!validTime(p.timestamp_s) || !['good', 'needs_work'].includes(p.verdict)) continue;
       const t = Math.min(duration, p.timestamp_s);
-      if (!marks.has(t)) marks.set(t, { labels: [] });
-      const mark = marks.get(t);
-      mark.labels.push(`${PHASE[p.phase] || p.phase}: ${VERDICT[p.verdict]}`);
-      if (p.verdict === 'needs_work') mark.work = true;
+      marks.push({ t, label: `${PHASE[p.phase] || p.phase}: ${VERDICT[p.verdict]}`, work: p.verdict === 'needs_work' });
     }
     if (mistake !== null) {
-      const mark = marks.get(mistake) || { labels: [] };
-      mark.main = true;
-      mark.labels.push('Primary mistake');
-      marks.set(mistake, mark);
+      marks.push({ t: mistake, main: true, label: 'Primary mistake' });
     }
-    // Stagger nearby touch targets vertically, retaining exact time positions.
-    const ends = [];
-    const dots = [];
-    for (const [t, mark] of [...marks].sort(([a], [b]) => a - b)) {
-      const x = t / duration;
-      let lane = ends.findIndex(end => x * timeline.clientWidth >= end);
-      if (lane < 0) lane = ends.length;
-      ends[lane] = x * timeline.clientWidth + 32;
+    for (const mark of marks) {
       const dot = el('button', 'mark');
       dot.classList.toggle('work', !!mark.work);
       dot.classList.toggle('main', !!mark.main);
-      dot.classList.toggle('shared', mark.labels.length > 1);
-      dot.style.setProperty('--phase', mark.work ? 'var(--warn)' : 'var(--good)');
-      dot.style.left = `${x * 100}%`;
-      dot.style.setProperty('--stem', `${Math.max(0, lane * 36 - 8)}px`);
-      dot.setAttribute('aria-label', `${mark.labels.join(', ')} at ${t}s`);
-      dot.onclick = () => {
+      dot.style.left = `${mark.t / duration * 100}%`;
+      dot.setAttribute('aria-label', `${mark.label} at ${mark.t}s`);
+      dot.onclick = event => {
+        // When touch targets intersect, seek to the closest visible center.
+        let target = mark;
+        if (event.detail) {
+          const bar = timeline.getBoundingClientRect();
+          const time = (event.clientX - bar.left) / bar.width * duration;
+          for (const other of marks) {
+            if (Math.abs(other.t - time) < Math.abs(target.t - time)) target = other;
+          }
+        }
         stopLoop();
         replay.pause();
-        replay.currentTime = t;
+        replay.currentTime = target.t;
       };
-      dots.push({ dot, lane });
       timeline.append(dot);
     }
-    timeline.style.height = `${Math.max(1, ends.length) * 36 + 8}px`;
-    for (const { dot, lane } of dots) dot.style.top = `${22 + lane * 36}px`;
     updateProgress();
   }
 
@@ -485,8 +477,6 @@
 
   function openPlayback(r, clip) {
     $('playback').hidden = false;
-    replay.src = $('reviewVideo').src + '#t=0.001'; // show the first frame on iOS using the same blob
-    setSpeed(1);
     function layout() {
       duration = Number.isFinite(replay.duration) && replay.duration > 0 ? replay.duration : clip?.duration;
       if (!duration) return;
@@ -498,16 +488,25 @@
     moment.hidden = true;
     timeline.replaceChildren();
     replay.ondurationchange = layout;
-    window.addEventListener('resize', layout);
+    replay.onloadedmetadata = () => {
+      layout();
+      if (replay.paused && !loop && replay.currentTime === 0) replay.currentTime = 0.01;
+    };
+    replayUrl = URL.createObjectURL(state.blob);
+    replay.src = replayUrl;
+    replay.load();
+    setSpeed(1);
     layout();
   }
   function closePlayback() {
     stopLoop();
     replay.pause();
-    window.removeEventListener('resize', replay.ondurationchange);
+    replay.onloadedmetadata = null;
     replay.ondurationchange = null;
     replay.removeAttribute('src');
     replay.load();
+    URL.revokeObjectURL(replayUrl);
+    replayUrl = null;
     setLines(false);
     $('playback').hidden = true;
   }
@@ -601,9 +600,11 @@
     const usable = r.video_quality?.usable !== false;
     const trickOk = !r.trick_detected || r.trick_detected === r.trick_selected;
 
-    body.append(el('h1', null, cap(r.trick_selected)));
     const [oText, oCls] = OUTCOME[r.outcome] || OUTCOME.unclear;
-    body.append(el('span', `outcome ${oCls}`, usable ? oText : 'Could not judge this clip'));
+    $('resultHeading').replaceChildren(
+      el('h1', null, cap(r.trick_selected)),
+      el('span', `outcome ${oCls}`, usable ? oText : 'Could not judge this clip')
+    );
 
     if (!usable || !trickOk) {
       const c = el('div', 'card fix');
@@ -662,6 +663,7 @@
   }
 
   function renderError(msg) {
+    $('resultHeading').replaceChildren();
     const body = $('resultBody'); body.innerHTML = '';
     body.append(el('h1', null, 'That did not work'));
     body.append(el('p', 'error', msg));
