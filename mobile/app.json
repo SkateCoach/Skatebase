@@ -46,7 +46,7 @@
       ]
     ],
     "extra": {
-      "apiBaseUrl": "REPLACE_WITH_PUBLISHED_SERVER_URL"
+      "apiBaseUrl": "https://skate-base.replit.app"
     }
   }
 }

@@ -2,7 +2,7 @@
 
 Native client for the TrickLab server in the repo root. No backend code lives here.
 
-Before the first build, set `expo.extra.apiBaseUrl` in `app.json` to the published HTTPS URL of the server (not the workspace preview URL).
+The server address is set in `app.json` (`expo.extra.apiBaseUrl`): https://skate-base.replit.app
 
 - Bundle identifier: `com.tricklab.app` (permanent once published)
 - Expo SDK 58, single screen file `App.js`
