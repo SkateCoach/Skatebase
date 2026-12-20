@@ -35,6 +35,11 @@
   #camera { padding: 0; max-width: none; }
   .cam-wrap { position: relative; height: 100dvh; background: #000; overflow: hidden; }
   .cam-wrap video { width: 100%; height: 100%; object-fit: cover; }
+  .cam-focus { position: absolute; top: calc(env(safe-area-inset-top) + 64px); left: 12px; right: 12px; background: rgba(0,0,0,0.6); color: #fff; border-left: 4px solid var(--accent, #E5FF49); border-radius: 10px; padding: 10px 12px; font-size: 15px; line-height: 1.35; }
+  .cam-focus[hidden] { display: none; }
+  .followup { border-left: 4px solid #A1A1AA; }
+  .followup.yes { border-left-color: #72D39A; } .followup.partly { border-left-color: #F9B44B; } .followup.no { border-left-color: #F87171; }
+  .followup .verdict { font-weight: 800; font-size: 18px; margin: 4px 0; }
   .cam-top { position: absolute; top: calc(env(safe-area-inset-top) + 12px); left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .chip { background: rgba(0,0,0,0.55); color: #fff; border: 1px solid rgba(255,255,255,0.25); border-radius: 999px; padding: 8px 14px; font-size: 15px; font-weight: 600; }
   .chip[aria-pressed="true"] { background: var(--accent); color: #111; border-color: var(--accent); }
@@ -147,6 +152,7 @@
       <button class="chip" id="camClose">Cancel</button>
       <button class="chip" id="timerChip" aria-pressed="false">5 s timer: off</button>
     </div>
+    <div class="cam-focus" id="camFocus" hidden></div>
     <div class="rec-time" id="recTime"></div>
     <div class="big-count" id="bigCount"></div>
     <div class="cam-bottom">
@@ -215,6 +221,25 @@
   } catch {}
   const save = () => { try { localStorage.setItem('skatebase', JSON.stringify({ trick: state.trick, stance: state.stance })); } catch {} };
 
+  // The last fix per trick, so the next try can be checked against it.
+  // Only used within 6 hours, the length of one practice session.
+  const LAST_KEY = 'tricklab.lastfix';
+  const SESSION_MS = 6 * 3600 * 1000;
+  function getLastFix(trick) {
+    try {
+      const all = JSON.parse(localStorage.getItem(LAST_KEY) || '{}');
+      const f = all[trick];
+      return f && Date.now() - f.at < SESSION_MS ? f : null;
+    } catch { return null; }
+  }
+  function setLastFix(trick, fix) {
+    try {
+      const all = JSON.parse(localStorage.getItem(LAST_KEY) || '{}');
+      if (fix) all[trick] = { ...fix, at: Date.now() }; else delete all[trick];
+      localStorage.setItem(LAST_KEY, JSON.stringify(all));
+    } catch {}
+  }
+
   function show(id) {
     if (id !== 'result' && !$('playback').hidden) closePlayback();
     document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
@@ -256,6 +281,9 @@
       return;
     }
     $('preview').srcObject = state.stream;
+    const last = getLastFix(state.trick);
+    $('camFocus').hidden = !last;
+    $('camFocus').textContent = last ? `Focus: ${last.cue}` : '';
     resetRecUi();
     show('camera');
   }
@@ -379,6 +407,11 @@
     const fd = new FormData();
     fd.append('trick', state.trick);
     fd.append('stance', state.stance);
+    const last = getLastFix(state.trick);
+    if (last) {
+      fd.append('previous_mistake_id', last.mistake_id);
+      fd.append('previous_cue', last.cue || '');
+    }
     fd.append('video', state.blob, state.filename);
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/analyze');
@@ -647,6 +680,18 @@
     return card;
   }
 
+  const FOLLOWUP = {
+    yes: 'You did it', partly: 'Getting there', no: 'Not yet', not_visible: "Couldn't see it this time",
+  };
+  function renderFollowup(f) {
+    const c = el('div', `card followup ${f.applied}`);
+    c.append(el('div', 'muted', 'Last fix'));
+    if (f.previous_cue) c.append(el('p', null, f.previous_cue));
+    c.append(el('div', 'verdict', FOLLOWUP[f.applied] || FOLLOWUP.not_visible));
+    if (f.note) c.append(el('p', 'muted', f.note));
+    return c;
+  }
+
   function renderResult({ id, result: r, debug }) {
     const body = $('resultBody'); body.innerHTML = '';
     const usable = r.video_quality?.usable !== false;
@@ -668,6 +713,9 @@
       body.append(c);
       if (id) body.append(renderFeedback(id));
     } else {
+      if (r.followup) body.append(renderFollowup(r.followup));
+      // remember this fix for the next try; a clean landing with no fix clears it
+      setLastFix(r.trick_selected, r.primary_mistake ? { mistake_id: r.primary_mistake.id, cue: r.cue || '' } : null);
       const c = el('div', 'card fix');
       c.append(el('div', 'label', r.primary_mistake ? 'Your one fix' : 'Keep doing this'));
       if (r.cue) c.append(el('div', 'cue', r.cue));

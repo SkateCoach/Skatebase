@@ -98,10 +98,13 @@ app.post('/api/analyze', rateLimit, (req, res) => {
 
       const idemKey = typeof req.body.idempotency_key === 'string' ? req.body.idempotency_key.slice(0, 100) : '';
       const source = req.body.source === 'ios' ? 'ios' : 'web';
+      // the fix from the skater's last try, so this analysis can say whether it happened
+      const prevId = typeof req.body.previous_mistake_id === 'string' ? req.body.previous_mistake_id.trim().slice(0, 10) : '';
+      const previous = prevId ? { mistake_id: prevId, cue: String(req.body.previous_cue || '').slice(0, 200) } : null;
       const cached = idemGet(idemKey);
       if (cached) return res.json(await cached);
 
-      const work = runAnalysis(file, { trick, stance, source });
+      const work = runAnalysis(file, { trick, stance, source, previous });
       idemSet(idemKey, work);
       res.json(await work);
     } catch (e) {
@@ -113,8 +116,8 @@ app.post('/api/analyze', rateLimit, (req, res) => {
   });
 });
 
-async function runAnalysis(file, { trick, stance, source }) {
-      const out = await analyzeVideo(file, { trick, stance });
+async function runAnalysis(file, { trick, stance, source, previous }) {
+      const out = await analyzeVideo(file, { trick, stance, previous });
       const id = crypto.randomUUID();
       const usage = out.debug?.usage || {};
       const tokens = (usage.input_tokens || 0)
@@ -135,6 +138,7 @@ async function runAnalysis(file, { trick, stance, source }) {
         output_tokens: usage.output_tokens ?? null,
         tokens,
         source,
+        followup_applied: out.result.followup?.applied ?? null,
       };
       try {
         await store.addAnalysis(entry);
@@ -200,6 +204,7 @@ app.get('/review', async (req, res) => {
       <td>${esc(r.trick)}${r.stance ? ` <span class="muted">(${esc(r.stance)})</span>` : ''}</td>
       <td>${esc(r.outcome || '—')}</td>
       <td>${esc(r.primary_mistake_id || '—')}</td>
+      <td>${esc(r.followup_applied || '—')}</td>
       <td>${esc(r.confidence || '—')}</td>
       <td><span class="pill ${esc(r.feedback || '')}">${esc(r.feedback || '—')}</span></td>
       <td>${esc(r.note || '')}</td>
@@ -243,7 +248,7 @@ app.get('/review', async (req, res) => {
   </div>
   <div class="wrap">
     <table>
-      <thead><tr><th>Time (UTC)</th><th>Trick</th><th>Outcome</th><th>Mistake</th><th>Confidence</th><th>Feedback</th><th>Note</th></tr></thead>
+      <thead><tr><th>Time (UTC)</th><th>Trick</th><th>Outcome</th><th>Mistake</th><th>Last fix applied</th><th>Confidence</th><th>Feedback</th><th>Note</th></tr></thead>
       <tbody>${itemsHtml}</tbody>
     </table>
   </div>

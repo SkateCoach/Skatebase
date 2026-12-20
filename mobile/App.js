@@ -18,6 +18,7 @@ const VERSION = Constants.expoConfig?.version || '1.0.0';
 const MAX_RECORD_S = 10;
 const MAX_UPLOAD_S = 20;
 const PREFS_KEY = 'tricklab.prefs.v1';
+const SESSION_MS = 6 * 3600 * 1000; // a last fix only counts within one practice session
 
 const C = {
   canvas: '#131416', surface: '#232529', line: '#33363c', accent: '#E5FF49', onAccent: '#131416',
@@ -30,6 +31,9 @@ const OUTCOME = {
   no_flip: ['No flip', C.error], bailed: ['Bailed', C.error], stepped_off: ['Stepped off', C.error], unclear: ['Outcome unclear', C.line],
 };
 const PHASE = { setup: 'Setup', crouch: 'Crouch', pop: 'Pop', slide: 'Slide', drag: 'Drag', flick: 'Flick', level: 'Level', air: 'Air', catch: 'Catch', landing: 'Landing', ride_away: 'Ride away' };
+const FOLLOWUP = {
+  yes: ['You did it', C.success], partly: ['Getting there', C.caution], no: ['Not yet', C.error], not_visible: ["Couldn't see it this time", C.line],
+};
 const VERDICT_COLOR = { good: C.success, needs_work: C.caution, not_visible: C.line };
 
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
@@ -78,7 +82,7 @@ export default function App() {
 
 function Main() {
   const [screen, setScreen] = useState('loading');
-  const [prefs, setPrefs] = useState({ trick: 'ollie', stance: 'regular', consent: null });
+  const [prefs, setPrefs] = useState({ trick: 'ollie', stance: 'regular', consent: null, lastFix: {} });
   const [clip, setClip] = useState(null); // { uri, duration, source, key }
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -90,7 +94,7 @@ function Main() {
     AsyncStorage.getItem(PREFS_KEY)
       .then((raw) => {
         const saved = raw ? JSON.parse(raw) : {};
-        const next = { trick: 'ollie', stance: 'regular', consent: null, ...saved };
+        const next = { trick: 'ollie', stance: 'regular', consent: null, lastFix: {}, ...saved };
         setPrefs(next);
         setScreen(next.consent === null ? 'consent' : 'home');
       })
@@ -103,6 +107,11 @@ function Main() {
       AsyncStorage.setItem(PREFS_KEY, JSON.stringify(next)).catch(() => {});
       return next;
     });
+  };
+
+  const lastFixFor = (trick) => {
+    const f = prefs.lastFix?.[trick];
+    return f && Date.now() - f.at < SESSION_MS ? f : null;
   };
 
   const useClip = (c) => {
@@ -150,6 +159,11 @@ function Main() {
     form.append('stance', prefs.stance);
     form.append('source', 'ios');
     form.append('idempotency_key', clip.key);
+    const last = lastFixFor(prefs.trick);
+    if (last) {
+      form.append('previous_mistake_id', last.mistake_id);
+      form.append('previous_cue', last.cue || '');
+    }
     form.append('video', { uri: clip.uri, name: `clip.${ext.toLowerCase()}`, type: clip.type || (ext.toLowerCase() === 'mp4' ? 'video/mp4' : 'video/quicktime') });
 
     const xhr = new XMLHttpRequest();
@@ -164,6 +178,15 @@ function Main() {
       let body = {};
       try { body = JSON.parse(xhr.responseText); } catch {}
       if (xhr.status >= 200 && xhr.status < 300 && body.result) {
+        const r = body.result;
+        const usable = r.video_quality?.usable !== false && (!r.trick_detected || r.trick_detected === r.trick_selected);
+        if (usable) {
+          // remember this fix for the next try; a clean landing with no fix clears it
+          const lastFix = { ...(prefs.lastFix || {}) };
+          if (r.primary_mistake) lastFix[r.trick_selected] = { mistake_id: r.primary_mistake.id, cue: r.cue || '', at: Date.now() };
+          else delete lastFix[r.trick_selected];
+          savePrefs({ lastFix });
+        }
         setData(body);
         setScreen('result');
       } else {
@@ -196,7 +219,7 @@ function Main() {
     );
   }
   if (screen === 'record') {
-    return <RecordScreen onCancel={() => setScreen('home')} onDone={(c) => useClip(c)} onUpload={() => { setScreen('home'); pickFromLibrary(); }} />;
+    return <RecordScreen focus={lastFixFor(prefs.trick)?.cue} onCancel={() => setScreen('home')} onDone={(c) => useClip(c)} onUpload={() => { setScreen('home'); pickFromLibrary(); }} />;
   }
   if (screen === 'preview' && clip) {
     return <PreviewScreen clip={clip} prefs={prefs} onAnalyze={analyze} onRetake={() => setScreen('home')} />;
@@ -289,7 +312,7 @@ function HomeScreen({ prefs, savePrefs, onRecord, onUpload, onSettings }) {
   );
 }
 
-function RecordScreen({ onCancel, onDone, onUpload }) {
+function RecordScreen({ focus, onCancel, onDone, onUpload }) {
   const [perm, requestPerm] = useCameraPermissions();
   const cam = useRef(null);
   const [ready, setReady] = useState(false);
@@ -350,6 +373,7 @@ function RecordScreen({ onCancel, onDone, onUpload }) {
             <Text style={[s.chipText, timer && { color: C.onAccent }]}>5 s timer {timer ? 'on' : 'off'}</Text>
           </Pressable>
         </View>
+        {!!focus && <View style={s.focus} pointerEvents="none"><Text style={s.focusText}>Focus: {focus}</Text></View>}
         <View style={s.frameGuide} pointerEvents="none"><Text style={s.guideText}>Whole body and board inside the box</Text></View>
         {count > 0 && <Text style={s.bigCount}>{count}</Text>}
         <View style={s.recBar}>
@@ -445,6 +469,14 @@ function ResultScreen({ data, clip, onAgain, onChange }) {
           </Card>
         ) : (
           <>
+            {r.followup && (
+              <Card style={{ borderLeftWidth: 4, borderLeftColor: (FOLLOWUP[r.followup.applied] || FOLLOWUP.not_visible)[1] }}>
+                <Text style={s.muted}>Last fix</Text>
+                {!!r.followup.previous_cue && <Text style={[s.body, { marginTop: 4 }]}>{r.followup.previous_cue}</Text>}
+                <Text style={[s.cardTitle, { marginTop: 6, marginBottom: 2 }]}>{(FOLLOWUP[r.followup.applied] || FOLLOWUP.not_visible)[0]}</Text>
+                {!!r.followup.note && <Text style={s.muted}>{r.followup.note}</Text>}
+              </Card>
+            )}
             <Card style={s.fixCard}>
               <Text style={s.fixLabel}>{r.primary_mistake ? 'Your one fix' : 'Keep doing this'}</Text>
               {!!r.cue && <Text style={s.cue}>{r.cue}</Text>}
@@ -589,6 +621,8 @@ const s = StyleSheet.create({
   chip: { backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.25)' },
   chipOn: { backgroundColor: C.accent, borderColor: C.accent },
   chipText: { color: '#fff', fontSize: 15, fontWeight: '700' },
+  focus: { position: 'absolute', top: 76, left: 16, right: 16, backgroundColor: 'rgba(0,0,0,0.6)', borderLeftWidth: 4, borderLeftColor: C.accent, borderRadius: 10, padding: 12 },
+  focusText: { color: '#fff', fontSize: 15, lineHeight: 21 },
   frameGuide: { position: 'absolute', top: '18%', bottom: '26%', left: '8%', right: '8%', borderWidth: 2, borderStyle: 'dashed', borderColor: 'rgba(255,255,255,0.4)', borderRadius: 12, justifyContent: 'flex-end' },
   guideText: { color: 'rgba(255,255,255,0.85)', fontSize: 13, textAlign: 'center', marginBottom: -24 },
   bigCount: { position: 'absolute', top: '38%', alignSelf: 'center', color: '#fff', fontSize: 120, fontWeight: '800' },
